@@ -1,0 +1,693 @@
+    for _, connection in ipairs(dynamicConnections) do
+        connection:Disconnect()
+    end
+    table.clear(dynamicConnections)
+
+    for _, column in ipairs({ leftColumn, rightColumn }) do
+        for _, child in ipairs(column:GetChildren()) do
+            if child:IsA("GuiObject") then
+                child:Destroy()
+            end
+        end
+    end
+    table.clear(searchableRows)
+end
+
+local function buildRage()
+    local mainCard = makeCard(leftColumn, "Main")
+    addToggle(mainCard, "Aim Assist", "AimEnabled")
+    addSlider(mainCard, "Field of View", "AimFOV", 50, 320)
+    addSlider(mainCard, "Aim Response", "AimResponse", 2, 30)
+    addToggle(mainCard, "Team Check", "TeamCheck")
+
+    local targetCard = makeCard(leftColumn, "Selection")
+    addDropdown(targetCard, "Target Part", "TargetPart", { "Head", "HumanoidRootPart" })
+    addInfo(targetCard, "Hold the on-screen AIM button to guide the camera toward a visible target inside the FOV.")
+
+    local otherCard = makeCard(rightColumn, "Aim Assist")
+    addInfo(otherCard, "Touch: hold the AIM button. Desktop: hold the right mouse button. The target must be alive and visible.")
+    addToggle(otherCard, "Show FOV Circle", "ShowFOV")
+    addToggle(otherCard, "Require Line of Sight", "LineOfSight")
+end
+
+local function buildLegit()
+    local legitCard = makeCard(leftColumn, "Legit Assist")
+    addToggle(legitCard, "Aim Assist", "AimEnabled")
+    addSlider(legitCard, "Field of View", "AimFOV", 40, 180)
+    addSlider(legitCard, "Aim Response", "AimResponse", 2, 18)
+    addDropdown(legitCard, "Target Part", "TargetPart", { "Head", "HumanoidRootPart" })
+
+    local behaviorCard = makeCard(rightColumn, "Behavior")
+    addToggle(behaviorCard, "Team Check", "TeamCheck")
+    addToggle(behaviorCard, "Require Line of Sight", "LineOfSight")
+    addInfo(behaviorCard, "Legit profile uses the same visibility-safe camera assist with a smaller default FOV and slower response.")
+end
+
+local function buildVisuals()
+    local espCard = makeCard(leftColumn, "Player ESP")
+    addToggle(espCard, "Enable ESP", "ESPEnabled")
+    addToggle(espCard, "Highlight Through Walls", "ESPThroughWalls")
+    addToggle(espCard, "Player Names", "ESPNames")
+    addToggle(espCard, "Distance", "ESPDistance")
+
+    local extraCard = makeCard(rightColumn, "Overlay")
+    addToggle(extraCard, "Tracers", "ESPTracers")
+    addToggle(extraCard, "Exclude Teammates", "ESPTeamCheck")
+    addInfo(extraCard, "ESP uses Roblox Highlight and BillboardGui instances. Through-wall rendering is controlled by HighlightDepthMode.AlwaysOnTop.")
+end
+
+local function updateAntiButton()
+    if not antiActionButton or not antiActionButton.Parent then
+        return
+    end
+
+    if antiPending then
+        antiActionButton.Text = "REQUESTING..."
+        antiActionButton.BackgroundColor3 = THEME.Element
+    elseif antiActive then
+        antiActionButton.Text = "DEFENSIVE STANCE ACTIVE"
+        antiActionButton.BackgroundColor3 = THEME.AccentDark
+    else
+        local remaining = math.max(0, antiCooldownUntil - os.clock())
+        if remaining > 0 then
+            antiActionButton.Text = ("COOLDOWN  %ds"):format(math.ceil(remaining))
+            antiActionButton.BackgroundColor3 = THEME.Element
+        else
+            antiActionButton.Text = "ACTIVATE DEFENSIVE STANCE"
+            antiActionButton.BackgroundColor3 = THEME.AccentDark
+        end
+    end
+end
+
+local function buildAntiAim()
+    local stanceCard = makeCard(leftColumn, "Anti-Aim / Defensive")
+    addInfo(stanceCard, "Local defensive stance indicator. Connect your NPC combat rules on the server for authoritative gameplay effects.", THEME.Text)
+
+    antiActionButton = addActionButton(stanceCard, "ACTIVATE DEFENSIVE STANCE", function()
+        if antiPending or antiActive or os.clock() < antiCooldownUntil then
+            return
+        end
+
+        antiPending = true
+        updateAntiButton()
+        antiActive = true
+        antiPending = false
+        antiCooldownUntil = os.clock() + 12
+        LocalPlayer:SetAttribute("NL_DefensiveStance_Local", true)
+        if LocalPlayer.Character then
+            LocalPlayer.Character:SetAttribute("NL_DefensiveStance_Local", true)
+        end
+        if antiStatusLabel then
+            antiStatusLabel.Text = "ACTIVE · LOCAL ONLY · 3s"
+            antiStatusLabel.TextColor3 = THEME.Good
+        end
+        updateAntiButton()
+        task.delay(3, function()
+            antiActive = false
+            LocalPlayer:SetAttribute("NL_DefensiveStance_Local", false)
+            if LocalPlayer.Character then
+                LocalPlayer.Character:SetAttribute("NL_DefensiveStance_Local", false)
+            end
+            if antiStatusLabel and antiStatusLabel.Parent then
+                antiStatusLabel.Text = "READY · LOCAL ONLY · 12s COOLDOWN"
+                antiStatusLabel.TextColor3 = THEME.Muted
+            end
+            updateAntiButton()
+        end)
+    end)
+
+    antiStatusLabel = makeLabel(stanceCard, antiActive and "ACTIVE  ·  SERVER CONFIRMED" or "READY  ·  3s ACTIVE  ·  12s COOLDOWN", 9, antiActive and THEME.Good or THEME.Muted)
+    antiStatusLabel.Size = UDim2.new(1, 0, 0, 22)
+    antiStatusLabel.LayoutOrder = #stanceCard:GetChildren() + 1
+
+    local usageCard = makeCard(rightColumn, "Integration")
+    addInfo(usageCard, "This one-file build runs entirely as a LocalScript. The defensive attribute is local and is not authoritative for server NPC combat.")
+    addInfo(usageCard, "For server-enforced defensive gameplay, the server must validate activation and cooldown. No client-only script can provide that trust boundary.", THEME.Warning)
+end
+
+local function buildMisc()
+    local menuCard = makeCard(leftColumn, "Interface")
+    addInfo(menuCard, "Close with X. Reopen with the floating NL button. Desktop users can also press RightShift.")
+    addActionButton(menuCard, "CLOSE MENU", function()
+        setMenuOpen(false)
+    end)
+
+    local infoCard = makeCard(rightColumn, "Runtime")
+    addInfo(infoCard, "Mobile layout switches to one column automatically. Desktop and tablet layouts use two columns.")
+    addInfo(infoCard, "All settings in this one-file build run locally on this client.")
+end
+
+local tabs = {
+    { key = "Rage", label = "Rage", short = "RAGE" },
+    { key = "Legit", label = "Legit", short = "LEGIT" },
+    { key = "Visuals", label = "Visuals", short = "VIS" },
+    { key = "Anti-Aim", label = "Anti-Aim", short = "ANTI" },
+    { key = "Misc", label = "Misc", short = "MISC" },
+}
+
+local navButtons = {}
+
+local function selectTab(tabKey)
+    currentTab = tabKey
+    clearColumns()
+
+    for name, button in pairs(navButtons) do
+        local selected = name == tabKey
+        animate(button, {
+            BackgroundColor3 = selected and THEME.Hover or THEME.Sidebar,
+        })
+        local indicator = button:FindFirstChild("Indicator")
+        if indicator then
+            indicator.BackgroundTransparency = selected and 0 or 1
+        end
+    end
+
+    if tabKey == "Rage" then
+        buildRage()
+    elseif tabKey == "Legit" then
+        buildLegit()
+    elseif tabKey == "Visuals" then
+        buildVisuals()
+    elseif tabKey == "Anti-Aim" then
+        buildAntiAim()
+    elseif tabKey == "Misc" then
+        buildMisc()
+    end
+
+    applySearch(searchBox.Text)
+    updateAntiButton()
+end
+
+for index, tab in ipairs(tabs) do
+    local button = create("TextButton", {
+        Name = tab.key:gsub("%W", "") .. "Tab",
+        Size = UDim2.new(1, 0, 0, 38),
+        BackgroundColor3 = THEME.Sidebar,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false,
+        LayoutOrder = index,
+        ZIndex = 13,
+    }, navHolder)
+    addCorner(button, 5)
+
+    local indicator = create("Frame", {
+        Name = "Indicator",
+        Position = UDim2.fromOffset(0, 8),
+        Size = UDim2.fromOffset(3, 22),
+        BackgroundColor3 = THEME.Accent,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = 14,
+    }, button)
+    addCorner(indicator, 3)
+
+    local label = makeLabel(button, tab.label, 11, THEME.Text, Enum.Font.GothamMedium)
+    label.Position = UDim2.fromOffset(14, 0)
+    label.Size = UDim2.new(1, -18, 1, 0)
+    label.ZIndex = 14
+
+    navButtons[tab.key] = button
+
+    button.Activated:Connect(function()
+        selectTab(tab.key)
+    end)
+
+    button.MouseEnter:Connect(function()
+        if currentTab ~= tab.key then
+            animate(button, { BackgroundColor3 = THEME.Hover })
+        end
+    end)
+
+    button.MouseLeave:Connect(function()
+        if currentTab ~= tab.key then
+            animate(button, { BackgroundColor3 = THEME.Sidebar })
+        end
+    end)
+end
+
+local function applyResponsiveLayout()
+    Camera = Workspace.CurrentCamera or Camera
+    if not Camera then
+        return
+    end
+
+    local viewport = Camera.ViewportSize
+    isNarrow = viewport.X < 700
+
+    local sidebarWidth = isNarrow and 88 or 190
+    sidebar.Size = UDim2.new(0, sidebarWidth, 1, 0)
+    header.Position = UDim2.fromOffset(sidebarWidth, 0)
+    header.Size = UDim2.new(1, -sidebarWidth, 0, 58)
+    content.Position = UDim2.fromOffset(sidebarWidth + 10, 70)
+    content.Size = UDim2.new(1, -(sidebarWidth + 22), 1, -84)
+
+    brandText.Visible = not isNarrow
+    brandSub.Visible = not isNarrow
+    navCaption.Visible = not isNarrow
+    profileDivider.Position = UDim2.new(0, 7, 1, -58)
+    profileDivider.Size = UDim2.new(1, -14, 0, 1)
+    avatar.Position = UDim2.new(0.5, -17, 1, -51)
+    avatar.Size = UDim2.fromOffset(34, 34)
+    username.Visible = not isNarrow
+    profileRole.Visible = not isNarrow
+
+    dragZone.Position = UDim2.fromOffset(isNarrow and 72 or 150, 0)
+    dragZone.Size = UDim2.new(1, isNarrow and -118 or -270, 1, 0)
+
+    if isNarrow then
+        navHolder.Position = UDim2.fromOffset(5, 72)
+        navHolder.Size = UDim2.new(1, -10, 0, 230)
+        searchBox.Visible = false
+        closeButton.Position = UDim2.new(1, -41, 0.5, -16)
+        profileName.Text = "Default"
+        profileName.Size = UDim2.new(1, -55, 1, 0)
+        profileName.TextSize = 11
+    else
+        navHolder.Position = UDim2.fromOffset(9, 96)
+        navHolder.Size = UDim2.new(1, -18, 0, 250)
+        searchBox.Visible = true
+        closeButton.Position = UDim2.new(1, -43, 0.5, -16)
+        profileName.Text = "✎    Default"
+        profileName.Size = UDim2.new(0.42, 0, 1, 0)
+        profileName.TextSize = 13
+    end
+
+    columnsLayout.FillDirection = isNarrow and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal
+    columnsLayout.Padding = UDim.new(0, isNarrow and 10 or 14)
+
+    leftColumn.Size = isNarrow and UDim2.new(1, 0, 0, 0) or UDim2.new(0.5, -7, 0, 0)
+    rightColumn.Size = isNarrow and UDim2.new(1, 0, 0, 0) or UDim2.new(0.5, -7, 0, 0)
+
+    for _, tab in ipairs(tabs) do
+        local button = navButtons[tab.key]
+        local label = button and button:FindFirstChildWhichIsA("TextLabel")
+        if label then
+            label.Text = isNarrow and tab.short or tab.label
+            label.TextXAlignment = isNarrow and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+            label.Position = isNarrow and UDim2.fromOffset(5, 0) or UDim2.fromOffset(14, 0)
+            label.Size = isNarrow and UDim2.new(1, -10, 1, 0) or UDim2.new(1, -18, 1, 0)
+            label.TextSize = isNarrow and 9 or 11
+        end
+        if button then
+            button.Size = UDim2.new(1, 0, 0, isNarrow and 36 or 38)
+        end
+    end
+end
+
+-- Drag only from the clear header strip. Buttons remain independently clickable.
+local dragging = false
+local dragInput = nil
+local dragStart = nil
+local startPosition = nil
+
+dragZone.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragInput = input
+        dragStart = input.Position
+        startPosition = main.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if not dragging then
+        return
+    end
+
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if dragging and (input == dragInput
+        or input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch) then
+        dragging = false
+        dragInput = nil
+    end
+end)
+
+local aimTouchInput = nil
+
+aimHoldButton.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        aimTouchInput = input
+        aimHeld = true
+        aimHoldButton.BackgroundColor3 = THEME.Accent
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if aimTouchInput and input == aimTouchInput then
+        aimTouchInput = nil
+        aimHeld = false
+        aimHoldButton.BackgroundColor3 = THEME.AccentDark
+    end
+
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        aimHeld = false
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then
+        return
+    end
+
+    if input.UserInputType == Enum.UserInputType.MouseButton2 and CONFIG.AimEnabled then
+        aimHeld = true
+    end
+
+    if input.KeyCode == Enum.KeyCode.RightShift and not UserInputService.TouchEnabled then
+        setMenuOpen(not isMenuOpen)
+    end
+end)
+
+local function getTargetPart(character)
+    local target = character and character:FindFirstChild(CONFIG.TargetPart)
+    if not target and character then
+        target = character:FindFirstChild("HumanoidRootPart")
+    end
+    return target
+end
+
+local function isTeamTarget(player)
+    if not CONFIG.TeamCheck then
+        return true
+    end
+    return LocalPlayer.Team == nil or player.Team ~= LocalPlayer.Team
+end
+
+local function hasLineOfSight(character, targetPart)
+    if not CONFIG.LineOfSight then
+        return true
+    end
+
+    local origin = Camera.CFrame.Position
+    local direction = targetPart.Position - origin
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { LocalPlayer.Character }
+    params.IgnoreWater = true
+
+    local result = Workspace:Raycast(origin, direction, params)
+    return result == nil or result.Instance:IsDescendantOf(character)
+end
+
+local function findBestTarget()
+    if not Camera then
+        return nil
+    end
+
+    local viewportCenter = Camera.ViewportSize / 2
+    local bestPart = nil
+    local bestDistance = CONFIG.AimFOV
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and isTeamTarget(player) then
+            local character = player.Character
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+            local targetPart = getTargetPart(character)
+
+            if humanoid and humanoid.Health > 0 and targetPart then
+                local screenPosition, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                if onScreen and screenPosition.Z > 0 then
+                    local distance = (
+                        Vector2.new(screenPosition.X, screenPosition.Y) - viewportCenter
+                    ).Magnitude
+
+                    if distance < bestDistance and hasLineOfSight(character, targetPart) then
+                        bestDistance = distance
+                        bestPart = targetPart
+                    end
+                end
+            end
+        end
+    end
+
+    return bestPart
+end
+
+local function shouldShowESP(player)
+    if player == LocalPlayer then
+        return false
+    end
+    if CONFIG.ESPTeamCheck and LocalPlayer.Team ~= nil and player.Team == LocalPlayer.Team then
+        return false
+    end
+    return CONFIG.ESPEnabled
+end
+
+local function removeESP(player)
+    local data = espData[player]
+    if not data then
+        return
+    end
+
+    if data.highlight then
+        data.highlight:Destroy()
+    end
+    if data.billboard then
+        data.billboard:Destroy()
+    end
+    if data.tracer then
+        data.tracer:Destroy()
+    end
+
+    espData[player] = nil
+end
+
+local function attachESP(player, character)
+    removeESP(player)
+
+    if player == LocalPlayer or not character then
+        return
+    end
+
+    local humanoid = character:WaitForChild("Humanoid", 6)
+    local root = character:WaitForChild("HumanoidRootPart", 6)
+    if not humanoid or not root or not character.Parent then
+        return
+    end
+
+    local highlight = create("Highlight", {
+        Name = "NL_PlayerHighlight",
+        Adornee = character,
+        DepthMode = CONFIG.ESPThroughWalls
+            and Enum.HighlightDepthMode.AlwaysOnTop
+            or Enum.HighlightDepthMode.Occluded,
+        FillColor = THEME.Accent,
+        OutlineColor = Color3.fromRGB(160, 190, 255),
+        FillTransparency = 0.78,
+        OutlineTransparency = 0.05,
+        Enabled = shouldShowESP(player),
+    }, character)
+
+    local billboard = create("BillboardGui", {
+        Name = "NL_PlayerLabel",
+        Adornee = root,
+        Size = UDim2.fromOffset(180, 34),
+        StudsOffset = Vector3.new(0, 3.2, 0),
+        AlwaysOnTop = CONFIG.ESPThroughWalls,
+        Enabled = shouldShowESP(player),
+    }, overlayGui)
+
+    local textLabel = create("TextLabel", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = player.DisplayName,
+        TextColor3 = Color3.fromRGB(190, 210, 255),
+        TextStrokeColor3 = Color3.new(0, 0, 0),
+        TextStrokeTransparency = 0.25,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+    }, billboard)
+
+    local tracer = create("Frame", {
+        Name = "NL_Tracer_" .. player.UserId,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Size = UDim2.fromOffset(1, 2),
+        BackgroundColor3 = THEME.Accent,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 2,
+    }, tracerLayer)
+
+    espData[player] = {
+        character = character,
+        humanoid = humanoid,
+        root = root,
+        highlight = highlight,
+        billboard = billboard,
+        label = textLabel,
+        tracer = tracer,
+    }
+end
+
+local function setupPlayer(player)
+    if player == LocalPlayer then
+        return
+    end
+
+    player.CharacterAdded:Connect(function(character)
+        task.spawn(attachESP, player, character)
+    end)
+
+    player.CharacterRemoving:Connect(function()
+        removeESP(player)
+    end)
+
+    if player.Character then
+        task.spawn(attachESP, player, player.Character)
+    end
+end
+
+for _, player in ipairs(Players:GetPlayers()) do
+    setupPlayer(player)
+end
+
+Players.PlayerAdded:Connect(setupPlayer)
+Players.PlayerRemoving:Connect(removeESP)
+
+local function updateVisuals()
+    local now = os.clock()
+    if now - lastVisualUpdate < 0.12 then
+        return
+    end
+    lastVisualUpdate = now
+
+    Camera = Workspace.CurrentCamera or Camera
+    if not Camera then
+        return
+    end
+
+    local viewport = Camera.ViewportSize
+    local lineStart = Vector2.new(viewport.X * 0.5, viewport.Y - 22)
+
+    for player, data in pairs(espData) do
+        local alive = data.character and data.character.Parent
+            and data.humanoid and data.humanoid.Health > 0
+            and data.root and data.root.Parent
+        local enabled = alive and shouldShowESP(player)
+
+        if data.highlight then
+            data.highlight.Enabled = enabled == true
+            data.highlight.DepthMode = CONFIG.ESPThroughWalls
+                and Enum.HighlightDepthMode.AlwaysOnTop
+                or Enum.HighlightDepthMode.Occluded
+        end
+
+        if data.billboard then
+            data.billboard.Enabled = enabled == true
+            data.billboard.AlwaysOnTop = CONFIG.ESPThroughWalls
+        end
+
+        if enabled and data.label then
+            local parts = {}
+            if CONFIG.ESPNames then
+                table.insert(parts, player.DisplayName)
+            end
+            if CONFIG.ESPDistance then
+                local localCharacter = LocalPlayer.Character
+                local localRoot = localCharacter and localCharacter:FindFirstChild("HumanoidRootPart")
+                if localRoot then
+                    local distance = (localRoot.Position - data.root.Position).Magnitude
+                    table.insert(parts, ("%dm"):format(math.floor(distance + 0.5)))
+                end
+            end
+            data.label.Text = table.concat(parts, "  ·  ")
+            data.label.Visible = #parts > 0
+        elseif data.label then
+            data.label.Visible = false
+        end
+
+        if data.tracer then
+            local showTracer = enabled and CONFIG.ESPTracers
+            data.tracer.Visible = showTracer == true
+
+            if showTracer then
+                local screenPosition, onScreen = Camera:WorldToViewportPoint(data.root.Position)
+                if onScreen and screenPosition.Z > 0 then
+                    local destination = Vector2.new(screenPosition.X, screenPosition.Y)
+                    local delta = destination - lineStart
+                    local length = delta.Magnitude
+                    data.tracer.Position = UDim2.fromOffset(lineStart.X, lineStart.Y)
+                    data.tracer.Size = UDim2.fromOffset(length, 2)
+                    data.tracer.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+                else
+                    data.tracer.Visible = false
+                end
+            end
+        end
+    end
+end
+
+local function updateAim(dt)
+    Camera = Workspace.CurrentCamera or Camera
+    if not Camera or not CONFIG.AimEnabled or not aimHeld then
+        return
+    end
+
+    local target = findBestTarget()
+    if not target then
+        return
+    end
+
+    local cameraPosition = Camera.CFrame.Position
+    local desired = CFrame.lookAt(cameraPosition, target.Position)
+    local response = math.max(0.1, CONFIG.AimResponse)
+    local alpha = 1 - math.exp(-response * dt)
+    Camera.CFrame = Camera.CFrame:Lerp(desired, math.clamp(alpha, 0, 1))
+end
+
+RunService:BindToRenderStep(
+    "NeverloseMobileAimAssist",
+    Enum.RenderPriority.Camera.Value + 1,
+    function(dt)
+        updateAim(dt)
+        updateVisuals()
+
+        if CONFIG.AimEnabled and CONFIG.ShowFOV and not isMenuOpen then
+            fovCircle.Visible = true
+            fovCircle.Size = UDim2.fromOffset(CONFIG.AimFOV * 2, CONFIG.AimFOV * 2)
+        else
+            fovCircle.Visible = false
+        end
+
+        aimHoldButton.Visible = CONFIG.AimEnabled and not isMenuOpen
+        updateAntiButton()
+    end
+)
+
+local function onViewportChanged()
+    task.defer(applyResponsiveLayout)
+end
+
+if Camera then
+    Camera:GetPropertyChangedSignal("ViewportSize"):Connect(onViewportChanged)
+end
+
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    Camera = Workspace.CurrentCamera
+    if Camera then
+        Camera:GetPropertyChangedSignal("ViewportSize"):Connect(onViewportChanged)
+    end
+    onViewportChanged()
+end)
+
+selectTab("Rage")
+applyResponsiveLayout()
+setMenuOpen(true)
+
+print("[NeverloseMobile] Single-file UI, mobile controls, aim assist, ESP, and local defensive stance initialized.")
